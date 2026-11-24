@@ -24,6 +24,30 @@ to_read = pd.read_csv(DATA_DIR / "to_read.csv")
 
 
 # ==================================================
+# GENRE MAPPING
+# ==================================================
+
+genre_mapping = {
+    "fiction": "Fiction",
+    "fantasy": "Fantasy",
+    "urban-fantasy": "Fantasy",
+    "romance": "Romance",
+    "mystery": "Mystery",
+    "horror": "Horror",
+    "classics": "Classics",
+    "young-adult": "Young Adult",
+    "ya": "Young Adult",
+    "historical-fiction": "Historical Fiction",
+    "science-fiction": "Science Fiction",
+    "sci-fi": "Science Fiction",
+    "paranormal": "Paranormal",
+    "contemporary": "Contemporary",
+    "non-fiction": "Non-fiction",
+    "nonfiction": "Non-fiction"
+}
+
+
+# ==================================================
 # 1. HIDDEN GEMS
 # ==================================================
 
@@ -149,7 +173,7 @@ def get_books_through_time():
 def get_author_stats():
 
     author_books = books.assign(
-        author=books["authors"].str.split("|")
+        author=books["authors"].str.split(",")
     ).explode("author")
 
     author_books["author"] = (
@@ -215,3 +239,129 @@ def get_genre_stats(genre_mapping):
     )
 
     return genre_stats
+
+
+# ==================================================
+# 6. TOP GENRES AND THEIR BOOKS
+# ==================================================
+
+def get_top_genres_with_books(genre_count=4, book_count=20):
+
+    # Get genre statistics and select the top genres
+    top_genres = (
+        get_genre_stats(genre_mapping)
+        .sort_values("book_count", ascending=False)
+        .head(genre_count)
+    )
+
+    # Connect tags with their book IDs and genres
+    tag_analysis = book_tags.merge(
+        tags,
+        on="tag_id",
+        how="left"
+    )
+
+    tag_analysis["genre"] = (
+        tag_analysis["tag_name"].map(genre_mapping)
+    )
+
+    # Store the books for each genre
+    genre_books = {}
+
+    for genre in top_genres["genre"]:
+
+        # Find books belonging to this genre
+        genre_ids = tag_analysis.loc[
+            tag_analysis["genre"] == genre,
+            "goodreads_book_id"
+        ].unique()
+
+        selected_books = books[
+            books["goodreads_book_id"].isin(genre_ids)
+        ]
+
+        # Sort by rating and number of ratings
+        selected_books = selected_books.sort_values(
+            ["average_rating", "ratings_count"],
+            ascending=[False, False]
+        )
+
+        # Store the requested number of books
+        genre_books[genre] = selected_books.head(book_count)
+
+    return genre_books
+
+
+
+# ==================================================
+# 7. TOP AUTHORS AND THEIR BOOKS
+# ==================================================
+
+def get_top_authors_with_books(author_count=4, book_count=20):
+
+    # Get books with only the first listed author
+    author_books_data = books.copy()
+
+    author_books_data["author"] = (
+        author_books_data["authors"]
+        .str.split(",")
+        .str[0]
+        .str.strip()
+    )
+
+    # Calculate statistics for individual authors
+    author_stats = (
+        author_books_data.groupby("author")
+        .agg(
+            book_count=("book_id", "nunique"),
+            average_rating=("average_rating", "mean"),
+            total_ratings=("ratings_count", "sum")
+        )
+        .reset_index()
+    )
+
+    # Keep authors with at least 7 books
+    author_stats = author_stats[
+        author_stats["book_count"] >= 7
+    ].copy()
+
+    # Bayesian rating parameters
+    C = books["average_rating"].mean()
+    m = author_stats["total_ratings"].quantile(0.75)
+
+    # Calculate Bayesian rating
+    author_stats["bayesian_rating"] = (
+        (author_stats["total_ratings"] /
+         (author_stats["total_ratings"] + m))
+        * author_stats["average_rating"]
+        +
+        (m /
+         (author_stats["total_ratings"] + m))
+        * C
+    )
+
+    # Select top authors by Bayesian rating
+    top_authors = author_stats.sort_values(
+        "bayesian_rating",
+        ascending=False
+    ).head(author_count)
+
+    # Store books for each author
+    author_books = {}
+
+    for author in top_authors["author"]:
+
+        # Get books belonging to this author
+        selected_books = author_books_data[
+            author_books_data["author"] == author
+        ].copy()
+
+        # Sort books by average rating
+        selected_books = selected_books.sort_values(
+            ["average_rating", "ratings_count"],
+            ascending=[False, False]
+        )
+
+        author_books[author] = selected_books.head(book_count)
+
+    return author_books
