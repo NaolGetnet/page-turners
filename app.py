@@ -2,6 +2,7 @@
 import streamlit as st
 
 from page_views.explore_books import show_explore_books
+from page_views.insights import show_insights
 
 from src.analysis import (
     books,
@@ -10,9 +11,7 @@ from src.analysis import (
 )
 
 
-# --------------------------------------------------
 # PAGE CONFIGURATION
-# --------------------------------------------------
 
 st.set_page_config(
     page_title="Page Turners",
@@ -21,9 +20,7 @@ st.set_page_config(
 )
 
 
-# --------------------------------------------------
 # CUSTOM CSS
-# --------------------------------------------------
 
 st.markdown("""
 <style>
@@ -61,17 +58,13 @@ h1, h2, h3 {
 """, unsafe_allow_html=True)
 
 
-# --------------------------------------------------
 # SIDEBAR HEADER
-# --------------------------------------------------
 
 st.sidebar.title("page turners.")
 st.sidebar.caption("A WORLD OF STORIES")
 
 
-# --------------------------------------------------
 # BOOK DISPLAY FUNCTION
-# --------------------------------------------------
 
 def display_books(book_list):
 
@@ -100,9 +93,7 @@ def display_books(book_list):
                 st.caption(f"⭐ {book['average_rating']:.2f} / 5")
 
 
-# --------------------------------------------------
 # HOME PAGE
-# --------------------------------------------------
 
 def show_home():
 
@@ -133,16 +124,9 @@ def show_home():
     display_books(hidden_gem_books.head(20))
 
 
-# --------------------------------------------------
 # OTHER PAGES
-# --------------------------------------------------
 def show_explore_books_page():
     show_explore_books(books)
-
-def show_insights():
-
-    st.title("Reading Insights")
-    st.write("Explore interesting patterns in the data.")
 
 def show_about():
 
@@ -150,9 +134,7 @@ def show_about():
     st.write("Learn more about this project.")
 
 
-# --------------------------------------------------
 # NAVIGATION
-# --------------------------------------------------
 
 home = st.Page(
     show_home,
@@ -176,9 +158,7 @@ about = st.Page(
 )
 
 
-# --------------------------------------------------
 # RUN APP
-# --------------------------------------------------
 
 navigation = st.navigation(
     [home, explore, insights, about],
