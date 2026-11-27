@@ -4,13 +4,14 @@ import plotly.express as px
 
 from src.analysis import books
 
-# Four plots: time, Bayesian ratings, popularity, authors
+
+# The four analyses displayed on the Insights page.
 
 COLORS = ["#B84A4A", "#C66A58", "#BA795B", "#A77B83",
           "#82749B", "#637DA5", "#426A91"]
 CONTINUOUS = "RdBu"
 
-# Apply one consistent style to every chart
+# A shared style keeps all charts consistent.
 def style_chart(fig, height=430):
     fig.update_layout(
         template="simple_white",
@@ -30,30 +31,30 @@ def style_chart(fig, height=430):
     )
     return fig
 
-# Display a chart with the same toolbar settings.
+# This function displays each chart with the same settings.
 def show_chart(fig, key):
     st.plotly_chart(
         fig, width="stretch", key=key,
-        config={"displayModeBar": True, "scrollZoom": True,
+        config={"displayModeBar": True, "scrollZoom": False,
                 "displaylogo": False}
     )
 
-
+# Prepare a clean copy of the books data before analysing it.
 def prepare_data():
-    """Copy the books data and make sure analysis columns are numeric."""
+    
     if books is None or books.empty:
         st.error("The books dataset is empty. Check src/analysis.py.")
         return None
 
     df = books.copy()
 
-    # Convert numeric columns; invalid values become missing values.
+    # Convert these columns to numbers for the calculations.
     for column in ["average_rating", "ratings_count",
                    "original_publication_year"]:
         if column in df.columns:
             df[column] = pd.to_numeric(df[column], errors="coerce")
 
-    # A book without an average rating cannot be used in these analyses.
+    # Remove books without an average rating.
     df = df.dropna(subset=["average_rating"])
 
     if df.empty:
@@ -62,9 +63,8 @@ def prepare_data():
 
     return df
 
-
+    # Show how many books were published over time.
 def show_books_through_time(df):
-    """Show how the number of books changes across years or decades."""
     st.subheader("01. Books Through Time")
     st.caption("How has book publishing evolved throughout history?")
 
@@ -77,7 +77,7 @@ def show_books_through_time(df):
 
     data["year"] = data["original_publication_year"].astype(int)
 
-    # Let users select a range of publication years.
+    # Let users choose the publication years to include.
     first_year, last_year = int(data["year"].min()), int(data["year"].max())
     if first_year < last_year:
         selected_years = st.slider(
@@ -86,7 +86,7 @@ def show_books_through_time(df):
         )
         data = data[data["year"].between(*selected_years)]
 
-    # Group the books either by individual year or by decade.
+    # Group the results by year or decade.
     grouping = st.radio(
         "Group results by", ["Year", "Decade"],
         horizontal=True, key="time_grouping"
@@ -97,13 +97,17 @@ def show_books_through_time(df):
     else:
         data["period"] = data["year"]
 
-    # Count the number of books in each selected period.
+    # Count the books in each year or decade.
     counts = data.groupby("period").size().reset_index(name="books")
 
     fig = px.line(
         counts, x="period", y="books", markers=True,
         color_discrete_sequence=COLORS,
-        labels={"period": "Publication period", "books": "Number of books"}
+        labels={"period": "Publication period", "books": "Number of books"},
+        hover_data={
+            "period": ":.0f",
+            "books": ":,.0f"
+        }
     )
     fig.update_traces(line_width=3, marker_size=7)
     style_chart(fig)
@@ -112,11 +116,10 @@ def show_books_through_time(df):
 
 
 def show_bayesian_ratings(df):
-    """Calculate Bayesian ratings and let users explore ranked books."""
     st.subheader("02. Bayesian Book Ratings")
     st.caption("Compare average ratings while accounting for rating counts.")
 
-    # Only books with both values can be included in the calculation.
+    # Keep books with both an average rating and a rating count.
     data = df.dropna(subset=["average_rating", "ratings_count"]).copy()
     data = data[data["ratings_count"] >= 0]
 
@@ -124,17 +127,17 @@ def show_bayesian_ratings(df):
         st.info("There is no rating data to display.")
         return
 
-    # C = overall average rating; m = median number of ratings.
-    # R = this book's average rating; v = this book's rating count.
+    # C is the overall average rating, and m is the median rating count.
+    # R and v contain each book's own rating and number of ratings.
     C = data["average_rating"].mean()
     m = data["ratings_count"].median()
     R, v = data["average_rating"], data["ratings_count"]
 
-    # The Bayesian score balances a book's rating with the overall average.
-    # More user ratings means more weight is given to the book's own rating.
+    # Combine each book's rating with the overall average to calculate its Bayesian score.
+    # Books with more ratings get more weight from their own average rating.
     data["bayesian_rating"] = (v / (v + m)) * R + (m / (v + m)) * C
 
-    # User controls: ranking method, minimum rating count, and rating range.
+    # Let users choose how to rank and filter the books.
     col1, col2 = st.columns(2)
     with col1:
         ranking = st.selectbox(
@@ -153,14 +156,14 @@ def show_bayesian_ratings(df):
         key="average_rating_range"
     )
 
-    # Apply all filters chosen by the user.
+    # Keep only books that match the selected filters.
     filtered = data[
         (data["ratings_count"] >= minimum_ratings)
         & (data["average_rating"] >= rating_range[0])
         & (data["average_rating"] <= rating_range[1])
     ].copy()
 
-    # Convert the ranking label into the column used for sorting.
+    # Match the dropdown choice to the correct DataFrame column.
     ranking_columns = {
         "Most user ratings": "ratings_count",
         "Bayesian rating": "bayesian_rating",
@@ -169,7 +172,7 @@ def show_bayesian_ratings(df):
     sort_column = ranking_columns[ranking]
     filtered = filtered.sort_values(sort_column, ascending=False)
 
-    # Summary metrics describe the books remaining after filtering.
+    # Show summary statistics for the filtered books.
     c1, c2, c3 = st.columns(3)
     c1.metric("Books matching filters", f"{len(filtered):,}")
     c2.metric("Total user ratings", f"{filtered['ratings_count'].sum():,.0f}")
@@ -179,7 +182,7 @@ def show_bayesian_ratings(df):
         if not filtered.empty else "—"
     )
 
-    # Put each book into a rating band, then count books in each band.
+    # Group books into rating ranges and count each group.
     st.markdown("**How many books fall into each rating range?**")
     filtered["rating_group"] = pd.cut(
         filtered["average_rating"],
@@ -199,14 +202,17 @@ def show_bayesian_ratings(df):
         color="book_count", color_continuous_scale=CONTINUOUS,
         text="book_count",
         labels={"rating_group": "Average book rating",
-                "book_count": "Number of books"}
+                "book_count": "Number of books"},
+        hover_data={
+            "book_count": ":,.0f"
+        }
     )
     fig.update_traces(textposition="outside")
     fig.update_layout(coloraxis_showscale=False)
     style_chart(fig)
     show_chart(fig, "chart_book_rating_distribution")
 
-    # Show the highest-ranked books in a table.
+    # Display the top books using the selected ranking.
     st.markdown(f"**Books ranked by {ranking.lower()}**")
     number_of_books = st.selectbox(
         "Number of books to display", [10, 20, 50, 100],
@@ -228,26 +234,49 @@ def show_bayesian_ratings(df):
         st.dataframe(table, width="stretch", hide_index=True)
 
 
+
 def show_popularity_vs_quality(df):
-    """Compare how often books are rated with the ratings they receive."""
     st.subheader("03. Popularity vs. Quality")
     st.caption("Do the most popular books also receive the highest ratings?")
 
-    # Each point needs a positive rating count and an average rating.
-    data = df.dropna(subset=["ratings_count", "average_rating"]).copy()
+    # Keep books with a publication year, rating count and average rating.
+    data = df.dropna(
+        subset=["ratings_count", "average_rating",
+                "original_publication_year"]
+    ).copy()
+
     data = data[data["ratings_count"] > 0]
 
     if data.empty:
         st.info("There is not enough data for this comparison.")
         return
 
-    # Let users narrow the chart by popularity, rating, and author.
+    data["year"] = data["original_publication_year"].astype(int)
+
+    # let users choose which publication years to compare.
+    first_year = int(data["year"].min())
+    last_year = int(data["year"].max())
+
+    if first_year < last_year:
+        selected_years = st.slider(
+            "Publication year range",
+            first_year,
+            last_year,
+            (first_year, last_year),
+            key="pop_year_range"
+        )
+
+        data = data[data["year"].between(*selected_years)]
+
+    # Provide filters for rating count, average rating and author.
     c1, c2 = st.columns(2)
+
     with c1:
         minimum_ratings = st.number_input(
             "Minimum ratings", min_value=0, value=100,
             step=100, key="pop_min_ratings"
         )
+
     with c2:
         minimum_average = st.slider(
             "Minimum average rating", 0.0, 5.0, 0.0, 0.1,
@@ -259,10 +288,12 @@ def show_popularity_vs_quality(df):
         key="pop_author_search"
     )
 
+    # Apply all selected filters.
     data = data[
         (data["ratings_count"] >= minimum_ratings)
         & (data["average_rating"] >= minimum_average)
     ]
+
     if author_search and "authors" in data.columns:
         data = data[data["authors"].str.contains(
             author_search, case=False, na=False
@@ -272,23 +303,72 @@ def show_popularity_vs_quality(df):
         st.info("No books match these filters.")
         return
 
-    # One dot represents one book. The x-axis is logarithmic because
-    # book rating counts vary greatly in size.
-    fig = px.scatter(
-        data, x="ratings_count", y="average_rating",
-        hover_name="title",
-        hover_data=["authors"] if "authors" in data.columns else None,
-        color="average_rating", color_continuous_scale=CONTINUOUS,
-        size="ratings_count", size_max=16, log_x=True,
-        labels={"ratings_count": "Number of ratings",
-                "average_rating": "Average rating"}
+    # Calculate Spearman correlation using the ranked values.
+    correlation = data["ratings_count"].rank().corr(
+        data["average_rating"].rank()
     )
+
+    # Format the values shown when hovering over a point.
+    hover_data = {
+        "year": ":.0f",
+        "ratings_count": ":,.0f",
+        "average_rating": ":.2f"
+    }
+
+    if "authors" in data.columns:
+        hover_data["authors"] = True
+
+    # Plot popularity against average rating; each point represents a book.
+    fig = px.scatter(
+        data,
+        x="ratings_count",
+        y="average_rating",
+        hover_name="title",
+        hover_data=hover_data,
+        color="average_rating",
+        color_continuous_scale=CONTINUOUS,
+        size="ratings_count",
+        size_max=16,
+        log_x=True,
+        labels={
+            "ratings_count": "Number of ratings",
+            "average_rating": "Average rating",
+            "year": "Publication year"
+        }
+    )
+
+    # Display the correlation result inside the chart.
+    correlation_text = (
+        f"Spearman correlation: {correlation:.3f}"
+        if pd.notna(correlation)
+        else "Spearman correlation: N/A"
+    )
+
     style_chart(fig)
+
+    fig.add_annotation(
+        text=correlation_text,
+        x=0.98,
+        y=0.02,
+        xref="paper",
+        yref="paper",
+        xanchor="right",
+        yanchor="bottom",
+        showarrow=False,
+        bgcolor="rgba(0, 0, 0, 0.85)",
+        bordercolor="rgba(255,255,255,0.15)",
+        borderwidth=1,
+        borderpad=8,
+        font=dict(
+            size=12,
+            color="white"
+        )
+    )
+
     show_chart(fig, "chart_popularity")
 
 
 def show_author_performance(df):
-    """Compare authors by average rating and number of books."""
     st.subheader("04. Author Performance")
     st.caption("Compare authors based on their books and reader ratings.")
 
@@ -296,13 +376,13 @@ def show_author_performance(df):
         st.info("The authors column is not available.")
         return
 
-    # Split comma-separated contributor names so each person is counted.
+    # Prepare the author data and separate multiple contributors.
     author_data = df[["authors", "average_rating"]].dropna().copy()
     author_data["authors"] = author_data["authors"].str.split(",")
     author_data = author_data.explode("authors")
     author_data["authors"] = author_data["authors"].str.strip()
 
-    # Calculate each person's average book rating and number of books.
+    # Calculate each author's average rating and number of books.
     stats = (
         author_data.groupby("authors")
         .agg(
@@ -312,57 +392,146 @@ def show_author_performance(df):
         .reset_index()
     )
 
-    # Let users filter the list and choose how authors are ranked.
-    c1, c2 = st.columns(2)
+    if stats.empty:
+        st.info("There is no author data to display.")
+        return
+
+    # Set the minimum and maximum book count and ranking method.
+    available_max_books = int(stats["number_of_books"].max())
+
+    c1, c2, c3, c4 = st.columns(4)
+
     with c1:
         min_books = st.number_input(
-            "Minimum books per author", min_value=1, value=3,
+            "Minimum books",
+            min_value=1,
+            max_value=available_max_books,
+            value=min(3, available_max_books),
             key="author_min_books"
         )
+
     with c2:
+        max_books = st.number_input(
+            "Maximum books",
+            min_value=1,
+            max_value=available_max_books,
+            value=available_max_books,
+            key="author_max_books"
+        )
+
+    with c3:
         ranking = st.selectbox(
-            "Rank authors by", ["Average rating", "Number of books"],
+            "Rank authors by",
+            ["Average rating", "Number of books"],
             key="author_ranking"
         )
 
+    with c4:
+        number_to_show = st.number_input(
+            "Authors to show",
+            min_value=1,
+            max_value=1000,
+            value=10,
+            step=10,
+            key="author_number_to_show"
+        )
+
     search = st.text_input(
-        "Find an author", placeholder="Search author...",
+        "Find an author",
+        placeholder="Search author...",
         key="author_search"
     )
 
-    stats = stats[stats["number_of_books"] >= min_books]
-    if search:
-        stats = stats[stats["authors"].str.contains(
-            search, case=False, na=False
-        )]
+    if min_books > max_books:
+        st.warning(
+            "The minimum number of books cannot be greater than the maximum."
+        )
+        return
 
-    # Select the correct column for the chosen ranking.
-    sort_column = (
-        "average_rating" if ranking == "Average rating"
-        else "number_of_books"
-    )
-    stats = stats.sort_values(sort_column, ascending=False).head(20)
+    # Apply the selected filters.
+    stats = stats[
+        stats["number_of_books"].between(min_books, max_books)
+    ]
+
+    if search:
+        stats = stats[
+            stats["authors"].str.contains(
+                search, case=False, na=False
+            )
+        ]
 
     if stats.empty:
         st.info("No authors match your filters.")
         return
 
-    # Horizontal bars make author names easier to read.
+    # Select the ranking column and keep the top authors.
+    sort_column = (
+        "average_rating"
+        if ranking == "Average rating"
+        else "number_of_books"
+    )
+
+    stats = stats.sort_values(
+        sort_column, ascending=False
+    ).head(number_to_show).sort_values(sort_column, ascending=True)
+
+    # Create a horizontal bar chart.
     fig = px.bar(
         stats.sort_values(sort_column),
-        x=sort_column, y="authors", orientation="h",
-        color="average_rating", color_continuous_scale=CONTINUOUS,
-        hover_data=["average_rating", "number_of_books"],
-        labels={"authors": "Author",
-                "average_rating": "Average rating",
-                "number_of_books": "Number of books"}
+        x=sort_column,
+        y="authors",
+        orientation="h",
+        color="average_rating",
+        color_continuous_scale=CONTINUOUS,
+        hover_data={
+            "average_rating": ":.2f",
+            "number_of_books": ":,.0f"
+        },
+        labels={
+            "authors": "Author",
+            "average_rating": "Average rating",
+            "number_of_books": "Number of books"
+        }
     )
-    style_chart(fig, height=600)
-    show_chart(fig, "chart_authors")
 
+    # Adjust the horizontal scale based on the selected ranking.
+    if ranking == "Number of books":
+        fig.update_xaxes(
+            type="log",
+            tickmode="auto",
+            nticks=8,
+            title="Number of books (log scale)"
+        )
+    else:
+        min_rating = stats["average_rating"].min()
+        max_rating = stats["average_rating"].max()
+
+        padding = max((max_rating - min_rating) * 0.15, 0.05)
+
+        fig.update_xaxes(
+            range=[
+                max(0, min_rating - padding),
+                min(5, max_rating + padding)
+            ],
+            tickmode="auto",
+            nticks=8,
+            title="Average rating"
+        )
+
+    # Keep the chart compact and inside a scrollable container.
+    chart_height = max(400, min(400 + len(stats) * 8, 1200))    
+
+    style_chart(fig, height=chart_height)
+
+    fig.update_layout(
+        margin=dict(l=10, r=20, t=10, b=10),
+        bargap=0.15
+    )
+
+    with st.container(height=450, border=True):
+        show_chart(fig, "chart_authors")
 
 def show_insights():
-    """Prepare the page and display the four main analyses."""
     st.title("Reading Insights.")
     st.write(
         "Explore the patterns, preferences and stories "
@@ -370,12 +539,12 @@ def show_insights():
     )
     st.divider()
 
-    # Prepare the dataset once and reuse it in every analysis.
+    # Prepare the data once and pass it to all four analyses.
     df = prepare_data()
     if df is None:
         return
 
-    # Overview metrics give context before users explore the charts.
+    # Show overall statistics before the detailed charts.
     st.subheader("The bigger picture")
     k1, k2, k3, k4 = st.columns(4)
     k1.metric("Total books", f"{len(df):,}")
@@ -395,7 +564,7 @@ def show_insights():
 
     st.divider()
 
-    # Call each function to display one analysis section.
+    # Display each analysis on the page.
     show_books_through_time(df)
     st.divider()
     show_bayesian_ratings(df)
