@@ -3,6 +3,7 @@ import streamlit as st
 
 from page_views.explore_books import show_explore_books
 from page_views.insights import show_insights
+from page_views.about import show_about
 
 from src.analysis import (
     books,
@@ -128,10 +129,6 @@ def show_home():
 def show_explore_books_page():
     show_explore_books(books)
 
-def show_about():
-
-    st.title("About Page Turners")
-    st.write("Learn more about this project.")
 
 
 # NAVIGATION
