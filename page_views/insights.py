@@ -115,124 +115,182 @@ def show_books_through_time(df):
     st.caption(f"{len(data):,} books in the selected period.")
 
 
+
+
 def show_bayesian_ratings(df):
     st.subheader("02. Bayesian Book Ratings")
     st.caption("Compare average ratings while accounting for rating counts.")
 
-    # Keep books with both an average rating and a rating count.
-    data = df.dropna(subset=["average_rating", "ratings_count"]).copy()
+    # 1. PREPARE DATA
+
+    data = df.dropna(
+        subset=["average_rating", "ratings_count"]
+    ).copy()
+
     data = data[data["ratings_count"] >= 0]
 
     if data.empty:
         st.info("There is no rating data to display.")
         return
 
-    # C is the overall average rating, and m is the median rating count.
-    # R and v contain each book's own rating and number of ratings.
+    # Calculate Bayesian ratings.
     C = data["average_rating"].mean()
     m = data["ratings_count"].median()
-    R, v = data["average_rating"], data["ratings_count"]
 
-    # Combine each book's rating with the overall average to calculate its Bayesian score.
-    # Books with more ratings get more weight from their own average rating.
-    data["bayesian_rating"] = (v / (v + m)) * R + (m / (v + m)) * C
+    R = data["average_rating"]
+    v = data["ratings_count"]
 
-    # Let users choose how to rank and filter the books.
-    col1, col2 = st.columns(2)
-    with col1:
-        ranking = st.selectbox(
-            "Rank books by",
-            ["Most user ratings", "Bayesian rating", "Average rating"],
-            key="rating_ranking"
-        )
-    with col2:
-        minimum_ratings = st.number_input(
-            "Minimum number of user ratings", min_value=0,
-            value=0, step=100, key="minimum_ratings"
-        )
-
-    rating_range = st.slider(
-        "Average rating range", 0.0, 5.0, (0.0, 5.0), 0.1,
-        key="average_rating_range"
+    data["bayesian_rating"] = (
+        (v / (v + m)) * R
+        + (m / (v + m)) * C
     )
 
-    # Keep only books that match the selected filters.
-    filtered = data[
-        (data["ratings_count"] >= minimum_ratings)
-        & (data["average_rating"] >= rating_range[0])
-        & (data["average_rating"] <= rating_range[1])
-    ].copy()
+    # 2. SUMMARY STATISTICS
 
-    # Match the dropdown choice to the correct DataFrame column.
+    c1, c2, c3 = st.columns(3)
+
+    c1.metric("Total books", f"{len(data):,}")
+
+    c2.metric(
+        "Total user ratings",
+        f"{data['ratings_count'].sum():,.0f}"
+    )
+
+    c3.metric(
+        "Highest average rating",
+        f"{data['average_rating'].max():.2f} / 5"
+    )
+
+    # 3. RATING DISTRIBUTION
+
+    st.markdown("**How many books fall into each rating range?**")
+
+    data["rating_group"] = pd.cut(
+        data["average_rating"],
+        bins=[0, 2.5, 3.0, 3.5, 4.0, 4.5, 5.01],
+        labels=[
+            "Below 2.5",
+            "2.5–2.99",
+            "3.0–3.49",
+            "3.5–3.99",
+            "4.0–4.49",
+            "4.5–5.0"
+        ],
+        right=False
+    )
+
+    rating_counts = (
+        data.groupby("rating_group", observed=False)
+        .size()
+        .reset_index(name="book_count")
+    )
+
+    rating_counts["rating_group"] = (
+        rating_counts["rating_group"].astype(str)
+    )
+
+    fig = px.bar(
+        rating_counts,
+        x="rating_group",
+        y="book_count",
+        color="book_count",
+        color_continuous_scale=CONTINUOUS,
+        text="book_count",
+        labels={
+            "rating_group": "Average book rating",
+            "book_count": "Number of books"
+        },
+        hover_data={
+            "book_count": ":,.0f"
+        }
+    )
+
+    fig.update_traces(
+        textposition="outside"
+    )
+
+    fig.update_layout(
+        coloraxis_showscale=False
+    )
+
+    style_chart(fig)
+
+    # IMPORTANT: DISPLAY CHART BEFORE CONTROLS
+    show_chart(fig, "chart_book_rating_distribution")
+
+    # 4. CONTROLS BELOW THE CHART
+
+    st.markdown("**Explore ranked books**")
+
+    col1, col2 = st.columns(2)
+
+    with col1:
+        number_of_books = st.selectbox(
+            "Number of books to display",
+            [10, 20, 50, 100],
+            key="number_of_ranked_books"
+        )
+
+    with col2:
+        ranking = st.selectbox(
+            "Rank books by",
+            [
+                "Most user ratings",
+                "Bayesian rating",
+                "Average rating"
+            ],
+            key="rating_ranking"
+        )
+
+    # 5. RANK BOOKS
+
     ranking_columns = {
         "Most user ratings": "ratings_count",
         "Bayesian rating": "bayesian_rating",
         "Average rating": "average_rating"
     }
+
     sort_column = ranking_columns[ranking]
-    filtered = filtered.sort_values(sort_column, ascending=False)
 
-    # Show summary statistics for the filtered books.
-    c1, c2, c3 = st.columns(3)
-    c1.metric("Books matching filters", f"{len(filtered):,}")
-    c2.metric("Total user ratings", f"{filtered['ratings_count'].sum():,.0f}")
-    c3.metric(
-        "Highest average rating",
-        f"{filtered['average_rating'].max():.2f} / 5"
-        if not filtered.empty else "—"
+    filtered = data.sort_values(
+        sort_column,
+        ascending=False
     )
 
-    # Group books into rating ranges and count each group.
-    st.markdown("**How many books fall into each rating range?**")
-    filtered["rating_group"] = pd.cut(
-        filtered["average_rating"],
-        bins=[0, 2.5, 3.0, 3.5, 4.0, 4.5, 5.01],
-        labels=["Below 2.5", "2.5–2.99", "3.0–3.49",
-                "3.5–3.99", "4.0–4.49", "4.5–5.0"],
-        right=False
-    )
-    rating_counts = (
-        filtered.groupby("rating_group", observed=False)
-        .size().reset_index(name="book_count")
-    )
-    rating_counts["rating_group"] = rating_counts["rating_group"].astype(str)
+    # 6. BOOK DETAILS
 
-    fig = px.bar(
-        rating_counts, x="rating_group", y="book_count",
-        color="book_count", color_continuous_scale=CONTINUOUS,
-        text="book_count",
-        labels={"rating_group": "Average book rating",
-                "book_count": "Number of books"},
-        hover_data={
-            "book_count": ":,.0f"
-        }
+    st.markdown(
+        f"**Books ranked by {ranking.lower()}**"
     )
-    fig.update_traces(textposition="outside")
-    fig.update_layout(coloraxis_showscale=False)
-    style_chart(fig)
-    show_chart(fig, "chart_book_rating_distribution")
 
-    # Display the top books using the selected ranking.
-    st.markdown(f"**Books ranked by {ranking.lower()}**")
-    number_of_books = st.selectbox(
-        "Number of books to display", [10, 20, 50, 100],
-        key="number_of_ranked_books"
-    )
-    columns = ["title", "authors", "average_rating",
-               "ratings_count", "bayesian_rating"]
+    columns = [
+        "title",
+        "authors",
+        "average_rating",
+        "ratings_count",
+        "bayesian_rating"
+    ]
+
     table = filtered[columns].head(number_of_books).copy()
+
     table = table.rename(columns={
-        "title": "Book", "authors": "Author",
+        "title": "Book",
+        "authors": "Author",
         "average_rating": "Average rating",
         "ratings_count": "User ratings",
         "bayesian_rating": "Bayesian rating"
     })
+
     table[["Average rating", "Bayesian rating"]] = (
         table[["Average rating", "Bayesian rating"]].round(2)
     )
-    with st.expander("Explore book rating details"):
-        st.dataframe(table, width="stretch", hide_index=True)
 
+    with st.expander("Explore book rating details"):
+        st.dataframe(
+            table,
+            width="stretch",
+            hide_index=True
+        )
 
 
 def show_popularity_vs_quality(df):

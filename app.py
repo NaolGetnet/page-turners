@@ -1,4 +1,3 @@
-
 import streamlit as st
 
 from page_views.explore_books import show_explore_books
@@ -16,7 +15,7 @@ from src.analysis import (
 
 st.set_page_config(
     page_title="Page Turners",
-    page_icon="📚",
+    # page_icon="📚",
     layout="wide"
 )
 
@@ -105,6 +104,19 @@ def show_home():
         "Explore hidden gems, discover authors, "
         "and follow your reading interests."
     )
+
+    st.markdown("""
+        <style>
+        div[data-testid="stHorizontalBlock"] {
+            scrollbar-width: none;
+            -ms-overflow-style: none;
+        }
+
+        div[data-testid="stHorizontalBlock"]::-webkit-scrollbar {
+            display: none;
+        }
+        </style>
+        """, unsafe_allow_html=True)
 
     st.divider()
 
